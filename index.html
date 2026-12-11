@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Pronunciation Coach</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f6f2,#111317);--card:light-dark(#fff,#1a1d23);--ink:light-dark(#16181d,#eceef2);--mut:light-dark(#646b78,#9aa2b1);
+--acc:light-dark(#1f5fc4,#7ea8ff);--accInk:light-dark(#fff,#0b1730);--soft:light-dark(#eef3fc,#1d2740);--ok:light-dark(#157347,#55c98f);--mid:light-dark(#b7791f,#f0b44c);--ko:light-dark(#b42318,#ff8a80);--line:light-dark(#e7e4dc,#2a2f38)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:16px/1.55 Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);overflow-x:clip}
+main{max-width:760px;margin:0 auto;padding:18px 16px 80px}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.01em;line-height:1.1}h1{font-size:clamp(1.6rem,5vw,2rem);margin:.1em 0}h2{font-size:1.2rem;margin:.2em 0 .5em}
+.brand{display:flex;gap:3px}.brand i{width:18px;height:8px;border-radius:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
+.mut{color:var(--mut);font-size:.92rem}p{margin:.45em 0}
+button{font:inherit;font-weight:500;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:10px 16px;cursor:pointer;min-height:46px}
+button.pri{background:var(--acc);color:var(--accInk);border-color:var(--acc);font-weight:600}button:disabled{opacity:.45}
+button.rec{background:var(--ko);border-color:var(--ko);color:#fff}
+input,textarea{width:100%;font:inherit;font-size:16px;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+label{font-weight:600;font-size:.9rem;display:block;margin:10px 0 4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.sent{font-size:1.25rem;font-weight:600;margin:8px 0}
+.scores{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.sc{border:1px solid var(--line);border-radius:12px;padding:8px 10px;text-align:center}.sc b{display:block;font-family:"Space Grotesk";font-size:1.5rem}.sc span{font-size:.75rem;color:var(--mut)}.sc b.g,.sc b.m,.sc b.b{background:none}
+.words{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.w{border-radius:8px;padding:6px 10px;font-weight:600;min-height:40px;border:2px solid transparent}
+.g{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}.m{background:color-mix(in srgb,var(--mid) 18%,transparent);color:var(--mid)}.b{background:color-mix(in srgb,var(--ko) 14%,transparent);color:var(--ko)}
+.w.sel{border-color:currentColor}.w s{opacity:.7}
+table{width:100%;border-collapse:collapse;font-size:.93rem}td,th{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left}th{color:var(--mut);font-weight:600;font-size:.8rem}
+.tip{background:var(--soft);border-radius:12px;padding:10px 12px;margin:8px 0}
+.list button{display:block;width:100%;text-align:left;margin:6px 0}
+@media (max-width:480px){.scores{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="https://cdn.jsdelivr.net/npm/microsoft-cognitiveservices-speech-sdk@1.53.0/distrib/browser/microsoft.cognitiveservices.speech.sdk.bundle-min.js"></script>
+<script>
+{
+"use strict";
+const $=s=>document.querySelector(s);
+function h(t,a,...k){const e=document.createElement(t);if(a)for(const x in a){const v=a[x];if(v==null||v===false)continue;if(x.startsWith("on"))e.addEventListener(x.slice(2),v);else if(x==="class")e.className=v;else if(x==="text")e.textContent=v;else e.setAttribute(x,v)}for(const c of k.flat()){if(c==null||c===false)continue;e.append(c instanceof Node?c:String(c))}return e}
+const show=(...n)=>$("#app").replaceChildren(...n.flat().filter(Boolean));
+const LS={get:(k,d)=>{try{const v=localStorage.getItem("pc_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem("pc_"+k,JSON.stringify(v))}catch(e){}}};
+const brand=()=>h("div",{class:"brand"},["#d4a52b","#38c3d6","#43a52a","#f5dd18","#ee8318","#dc2429","#1f66c9","#ee69b0","#222","#8a2db8"].map(c=>h("i",{style:"background:"+c})));
+const SDK=()=>window.SpeechSDK;
+
+// Frasi predefinite: suoni critici per gli italiani + lessico di lavoro
+const DEFAULT=[
+ "I think the thermal treatment was the third step.",
+ "This is the heat treatment for the maraging steel.",
+ "We have been working on this project for three years.",
+ "Could you send me the updated schedule by Thursday?",
+ "The component was built with selective laser melting.",
+ "I managed the development of several funded projects.",
+ "Let's live with the ship, not leave with the sheep.",
+ "The full report will be ready in a few weeks.",
+ "Our main challenge was reducing the lead time.",
+ "I'm responsible for research and development."
+];
+// Consigli per fonemi (IPA) difficili per gli italiani
+const TIPS={"θ":"TH sorda: punta della lingua tra i denti, soffia aria senza voce (think, three). Non dire 't' o 's'.",
+"ð":"TH sonora: lingua tra i denti con vibrazione (this, the). Non dire 'd'.",
+"ɪ":"I breve e rilassata (ship, live): più aperta e corta della 'i' italiana.",
+"iː":"I lunga e tesa (sheep, leave): sorridi e allunga.",
+"æ":"Tra 'a' ed 'e' (lab, plan): bocca aperta, lingua bassa in avanti.",
+"ʌ":"A breve centrale (but, much): breve, bocca rilassata, non 'o'.",
+"ə":"Schwa (the, about): vocale neutra e debole, bocca rilassata. Le sillabe non accentate quasi spariscono.",
+"h":"H aspirata (heat, have): un leggero soffio, come appannare un vetro.",
+"ʊ":"U breve (full, book): corta e rilassata.",
+"uː":"U lunga (fool, two): labbra arrotondate e allungata.",
+"ɜː":"Vocale di 'work', 'third': lingua al centro, labbra neutre, nessuna 'r' forte.",
+"ɒ":"O breve britannica (project, got): bocca aperta, labbra leggermente arrotondate.",
+"ɔː":"O lunga (more, called): labbra arrotondate e allungata.",
+"eɪ":"Dittongo 'ei' (day, make): scivola dalla 'e' alla 'i'.",
+"əʊ":"Dittongo britannico di 'go', 'process': da schwa a 'u'.",
+"ŋ":"NG (working): suono nasale in fondo alla bocca, senza la 'g' finale.",
+"w":"W (work, would): labbra arrotondate come per 'u'.",
+"r":"R inglese: la lingua non tocca il palato e non vibra.",
+"v":"V (very, involve): denti superiori sul labbro inferiore, con voce."};
+
+let cfg=LS.get("cfg",{key:"",region:"westeurope",voice:"en-GB-RyanNeural"});
+let hist=LS.get("hist",[]);
+function sentencesFromUrl(){try{const u=new URL(location.href);const t=u.searchParams.get("t");if(!t)return null;const arr=t.split("|").map(s=>s.trim()).filter(Boolean).slice(0,15);return arr.length?arr:null}catch(e){return null}}
+let LIST=sentencesFromUrl()||LS.get("custom",null)||DEFAULT;
+let session=[]; // risultati della sessione corrente
+
+function setup(msg){
+  const key=h("input",{type:"password",placeholder:"Chiave (KEY 1)",autocomplete:"off",value:cfg.key||""});
+  const reg=h("input",{type:"text",placeholder:"westeurope",value:cfg.region||"westeurope"});
+  const out=h("p",{class:"mut"});
+  show(brand(),h("h1",{text:"Pronunciation Coach"}),h("div",{class:"card"},h("h2",{text:"Collega Azure (una volta per dispositivo)"}),
+    msg?h("p",{class:"mut",style:"color:var(--ko)",text:msg}):null,
+    h("p",{class:"mut",text:"La chiave resta solo in questo browser: non viene inviata altrove se non ad Azure, e non è nel codice della pagina."}),
+    h("label",{text:"Chiave della risorsa Speech"}),key,h("label",{text:"Regione (Location)"}),reg,
+    h("div",{class:"row"},h("button",{class:"pri",onclick:async()=>{cfg.key=key.value.trim();cfg.region=reg.value.trim().toLowerCase().replace(/\s+/g,"");if(!cfg.key)return;
+      out.textContent="Verifico…";try{await speak("Hello Francesco, your connection works.");LS.set("cfg",cfg);home()}catch(e){out.textContent="Non funziona: "+e+". Controlla chiave e regione."}}},"Salva e prova"),
+      cfg.key?h("button",{onclick:home},"Annulla"):null),out));
+}
+function speechCfg(){const c=SDK().SpeechConfig.fromSubscription(cfg.key,cfg.region);c.speechRecognitionLanguage="en-GB";c.speechSynthesisVoiceName=cfg.voice;return c}
+let synth=null;
+function speak(text,rate){return new Promise((res,rej)=>{
+  if(!SDK())return rej("SDK Azure non caricato");
+  try{synth&&synth.close()}catch(e){}
+  synth=new (SDK().SpeechSynthesizer)(speechCfg());
+  const ssml=`<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-GB"><voice name="${cfg.voice}"><prosody rate="${rate||"0%"}">${text.replace(/[<>&]/g,"")}</prosody></voice></speak>`;
+  synth.speakSsmlAsync(ssml,r=>{if(r.reason===SDK().ResultReason.SynthesizingAudioCompleted)res();else rej(r.errorDetails||"errore voce")},e=>rej(e));
+})}
+function assess(ref){return new Promise((res,rej)=>{
+  const S=SDK();const audio=S.AudioConfig.fromDefaultMicrophoneInput();
+  const rec=new S.SpeechRecognizer(speechCfg(),audio);
+  const pa=new S.PronunciationAssessmentConfig(ref,S.PronunciationAssessmentGradingSystem.HundredMark,S.PronunciationAssessmentGranularity.Phoneme,true);
+  pa.phonemeAlphabet="IPA";pa.nbestPhonemeCount=3;
+  pa.applyTo(rec);
+  rec.recognizeOnceAsync(r=>{try{
+      if(r.reason!==S.ResultReason.RecognizedSpeech){rec.close();return rej(r.reason===S.ResultReason.NoMatch?"Non ho sentito parlare: riprova più vicino al microfono.":(S.CancellationDetails.fromResult(r).errorDetails||"Riconoscimento annullato"))}
+      const j=JSON.parse(r.properties.getProperty(S.PropertyId.SpeechServiceResponse_JsonResult));rec.close();res({text:r.text,j})
+    }catch(e){rec.close();rej(String(e))}},e=>{rec.close();rej(String(e))});
+})}
+const cls=v=>v>=80?"g":v>=60?"m":"b";
+
+function home(){
+  if(!cfg.key)return setup();
+  const urlList=!!sentencesFromUrl();
+  const avg=(k)=>{const a=hist.slice(-30).map(x=>x[k]).filter(x=>x!=null);return a.length?Math.round(a.reduce((p,c)=>p+c,0)/a.length):null};
+  show(brand(),h("div",{class:"row",style:"justify-content:space-between;margin-top:0"},h("h1",{text:"Pronunciation Coach"}),h("button",{onclick:()=>setup()},"Impostazioni")),
+    h("p",{class:"mut",text:"Valutazione acustica di Azure: punteggi per frase, parola e fonema (riferimento inglese britannico)."}),
+    hist.length?h("div",{class:"card"},h("h2",{text:"Andamento (ultime 30 frasi)"}),h("div",{class:"scores"},[["acc","Accuratezza"],["flu","Fluidità"],["com","Completezza"],["pron","Totale"]].map(([k,l])=>h("div",{class:"sc"},h("b",{text:avg(k)??"—"}),h("span",{text:l})))),
+      weakPh().length?h("p",{},h("b",{text:"Suoni da curare: "}),weakPh().map(p=>`/${p.p}/ ${p.s}`).join(" · ")):null):null,
+    h("div",{class:"card list"},h("h2",{text:urlList?"Frasi assegnate dal tutor":"Frasi di allenamento"}),
+      LIST.map((s,i)=>h("button",{onclick:()=>drill(i)},`${i+1}. ${s}`)),
+      h("label",{text:"Oppure scrivi una frase tua (o più frasi, una per riga)"}),(()=>{const t=h("textarea",{rows:3});const b=h("button",{onclick:()=>{const a=t.value.split("\n").map(x=>x.trim()).filter(Boolean);if(!a.length)return;LIST=a;LS.set("custom",a);drill(0)}},"Usa queste frasi");return [t,h("div",{class:"row"},b,h("button",{onclick:()=>{LS.set("custom",null);LIST=DEFAULT;home()}},"Ripristina frasi standard"))]})()),
+    session.length?h("div",{class:"card"},h("h2",{text:"Porta i risultati nell'app"}),h("p",{class:"mut",text:"Copia il codice e incollalo in English Coach › Pronuncia › Incolla risultati."}),exportBox()):null);
+}
+function weakPh(){const m={};hist.slice(-40).forEach(x=>(x.ph||[]).forEach(([p,s])=>{(m[p]=m[p]||[]).push(s)}));
+  return Object.entries(m).map(([p,a])=>({p,s:Math.round(a.reduce((x,y)=>x+y,0)/a.length),n:a.length})).filter(x=>x.n>=2&&x.s<75).sort((a,b)=>a.s-b.s).slice(0,5)}
+function exportBox(){
+  const n=session.length,av=k=>Math.round(session.reduce((a,x)=>a+(x[k]||0),0)/n);
+  const ph={};session.forEach(x=>(x.ph||[]).forEach(([p,s])=>{(ph[p]=ph[p]||[]).push(s)}));
+  const weak=Object.entries(ph).map(([p,a])=>[p,Math.round(a.reduce((x,y)=>x+y,0)/a.length)]).filter(x=>x[1]<75).sort((a,b)=>a[1]-b[1]).slice(0,6);
+  const words=[...new Set(session.flatMap(x=>x.bad||[]))].slice(0,10);
+  const code="PRON1:"+btoa(unescape(encodeURIComponent(JSON.stringify({d:new Date().toISOString().slice(0,10),n,acc:av("acc"),flu:av("flu"),com:av("com"),pron:av("pron"),weak,words}))));
+  const ta=h("textarea",{rows:3,readonly:"readonly"});ta.value=code;
+  return [ta,h("div",{class:"row"},h("button",{class:"pri",onclick:async ev=>{try{await navigator.clipboard.writeText(code);ev.target.textContent="Copiato ✓"}catch(e){ta.select()}}},"Copia codice"))];
+}
+function drill(i){
+  const ref=LIST[i];const res=h("div");
+  const recB=h("button",{class:"pri",onclick:async()=>{
+    recB.disabled=true;recB.className="rec";recB.textContent="● Parla ora…";res.replaceChildren(h("p",{class:"mut",text:"Pronuncia la frase in modo naturale. La registrazione si ferma da sola quando smetti di parlare."}));
+    try{const r=await assess(ref);render(r)}catch(e){res.replaceChildren(h("p",{style:"color:var(--ko)",text:String(e)}));if(/401|auth|subscription|key/i.test(String(e)))setTimeout(()=>setup("Chiave o regione non valide."),1500)}
+    recB.disabled=false;recB.className="pri";recB.textContent="🎙 Registra di nuovo"}},"🎙 Registra");
+  function render({text,j}){
+    const nb=j.NBest&&j.NBest[0];if(!nb)return res.replaceChildren(h("p",{text:"Nessun risultato."}));
+    const pa=nb.PronunciationAssessment||{};const words=nb.Words||[];
+    const ph=[];const bad=[];
+    words.forEach(w=>(w.Phonemes||[]).forEach(p=>{const s=p.PronunciationAssessment&&p.PronunciationAssessment.AccuracyScore;if(s!=null)ph.push([p.Phoneme,Math.round(s)])}));
+    words.forEach(w=>{const a=w.PronunciationAssessment||{};if(a.ErrorType&&a.ErrorType!=="None"||a.AccuracyScore<70)bad.push(w.Word)});
+    const rec={d:Date.now(),ref,acc:Math.round(pa.AccuracyScore||0),flu:Math.round(pa.FluencyScore||0),com:Math.round(pa.CompletenessScore||0),pron:Math.round(pa.PronScore||0),ph,bad};
+    hist.push(rec);hist=hist.slice(-300);LS.set("hist",hist);session.push(rec);
+    const detail=h("div");
+    const wordEl=w=>{const a=w.PronunciationAssessment||{};const et=a.ErrorType||"None";const sc=Math.round(a.AccuracyScore||0);
+      const b=h("button",{class:"w "+(et==="Omission"?"b":cls(sc)),title:et},et==="Omission"?h("s",{text:w.Word}):w.Word,et==="Insertion"?" +":"");
+      b.onclick=()=>{res.querySelectorAll(".w").forEach(x=>x.classList.remove("sel"));b.classList.add("sel");
+        const phs=(w.Phonemes||[]);
+        detail.replaceChildren(h("p",{},h("b",{text:w.Word})," · accuratezza "+sc+(et!=="None"?" · "+({Mispronunciation:"pronuncia errata",Omission:"parola omessa",Insertion:"parola in più",UnexpectedBreak:"pausa inattesa",MissingBreak:"pausa mancante",Monotone:"intonazione piatta"}[et]||et):"")," ",h("button",{onclick:()=>speak(w.Word,"-15%")},"🔊")),
+          phs.length?h("table",{},h("tr",{},h("th",{text:"Suono"}),h("th",{text:"Punteggio"}),h("th",{text:"Ti è uscito più simile a"})),phs.map(p=>{const s=Math.round(p.PronunciationAssessment.AccuracyScore);const nb=(p.PronunciationAssessment.NBestPhonemes||[]).filter(x=>x.Phoneme!==p.Phoneme).slice(0,1).map(x=>"/"+x.Phoneme+"/").join("");
+            return h("tr",{},h("td",{},h("b",{text:"/"+p.Phoneme+"/"})),h("td",{class:cls(s),text:String(s)}),h("td",{class:"mut",text:s<80?nb:""}))})):null,
+          ...[...new Set(phs.filter(p=>p.PronunciationAssessment.AccuracyScore<75).map(p=>p.Phoneme))].filter(p=>TIPS[p]).map(p=>h("div",{class:"tip"},h("b",{text:"/"+p+"/ "}),TIPS[p])))};
+      return b};
+    const weakTips=[...new Set(ph.filter(x=>x[1]<70).map(x=>x[0]))].filter(p=>TIPS[p]).slice(0,3);
+    res.replaceChildren(h("div",{class:"scores"},[["Accuratezza",rec.acc],["Fluidità",rec.flu],["Completezza",rec.com],["Totale",rec.pron]].map(([l,v])=>h("div",{class:"sc"},h("b",{class:cls(v),text:String(v)}),h("span",{text:l})))),
+      h("p",{class:"mut",text:"Riconosciuto: "+text}),h("p",{class:"mut",text:"Tocca una parola per vedere i singoli suoni."}),h("div",{class:"words"},words.map(wordEl)),detail,
+      weakTips.length?h("div",{},h("h2",{text:"Su cosa lavorare"}),weakTips.map(p=>h("div",{class:"tip"},h("b",{text:"/"+p+"/ "}),TIPS[p]))):h("p",{class:"g",style:"padding:8px;border-radius:10px",text:"Ottimo: nessun suono sotto la soglia."}));
+  }
+  show(brand(),h("div",{class:"row",style:"justify-content:space-between;margin-top:0"},h("b",{text:`Frase ${i+1} di ${LIST.length}`}),h("button",{onclick:home},"Elenco")),
+    h("div",{class:"card"},h("p",{class:"sent",text:ref}),
+      h("div",{class:"row"},h("button",{onclick:()=>speak(ref).catch(e=>alertBox(e))},"🔊 Ascolta"),h("button",{onclick:()=>speak(ref,"-25%").catch(()=>{})},"🐢 Lento"),recB),
+      h("p",{class:"mut",text:"Ascolta, ripeti 2-3 volte ad alta voce, poi registra."}),res,
+      h("div",{class:"row"},i>0?h("button",{onclick:()=>drill(i-1)},"← Precedente"):null,i<LIST.length-1?h("button",{class:"pri",onclick:()=>drill(i+1)},"Successiva →"):h("button",{class:"pri",onclick:home},"Fine e risultati"))));
+}
+function alertBox(e){const p=h("p",{style:"color:var(--ko)",text:String(e)});document.querySelector(".card")?.append(p)}
+if(!window.isSecureContext)show(h("div",{class:"card"},h("p",{text:"Apri questa pagina con un indirizzo https:// per usare il microfono."})));
+else if(!SDK())show(h("div",{class:"card"},h("p",{text:"Non riesco a caricare il componente Azure Speech. Controlla la connessione e ricarica."})));
+else home();
+}
+</script>
+</body>
+</html>
