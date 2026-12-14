@@ -83,7 +83,16 @@ const TIPS={"θ":"TH sorda: punta della lingua tra i denti, soffia aria senza vo
 "r":"R inglese: la lingua non tocca il palato e non vibra.",
 "v":"V (very, involve): denti superiori sul labbro inferiore, con voce."};
 
-let cfg=LS.get("gcfg",{key:"",model:"gemini-2.5-flash"});
+let cfg=LS.get("gcfg",{key:"",model:""});
+if(/^gemini-[12]\./.test(cfg.model||""))cfg.model="";
+/* ---- scelta automatica del modello: gemini-2.5-flash è in dismissione, si usa il Flash più recente disponibile per la chiave ---- */
+const API="https://generativelanguage.googleapis.com/v1beta/models";
+function modelScore(n){const m=n.match(/^gemini-(\d+(?:\.\d+)?)-flash(-lite)?(-preview(?:-[\w-]+)?)?$/);return m?parseFloat(m[1])*10+(m[2]?0:5)-(m[3]?1:0):-1}
+async function listModels(key){
+  const r=await fetch(API+"?pageSize=200",{headers:{"x-goog-api-key":key}});const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error((j.error&&j.error.message)||("Errore HTTP "+r.status));
+  return (j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>String(m.name).replace(/^models\//,"")).filter(n=>modelScore(n)>=0).sort((a,b)=>modelScore(b)-modelScore(a));
+}
 let hist=LS.get("ghist",[]);
 function sentencesFromUrl(){try{const u=new URL(location.href);const t=u.searchParams.get("t");if(!t)return null;const arr=t.split("|").map(s=>s.trim()).filter(Boolean).slice(0,15);return arr.length?arr:null}catch(e){return null}}
 let LIST=sentencesFromUrl()||LS.get("custom",null)||DEFAULT;
@@ -114,9 +123,19 @@ async function gemini(ref,wav){
   const prompt=`You are an expert British English pronunciation coach for Italian speakers. Listen carefully to the AUDIO (not just the words) of an Italian adult reading this target sentence: "${ref}".
 Judge only what you actually hear. Do not invent problems; if the audio is unclear or too quiet, say so. Do not give numeric scores.
 Return ONLY JSON: {"heard":"what he actually said","audio_ok":true|false,"summary_it":"1-2 sentences in Italian: overall intelligibility and the main thing to fix","issues":[{"word":"word","sound":"IPA of the problematic target sound","heard_as":"what it sounded like, IPA or description","tip_it":"practical articulation tip in Italian, max 25 words"}] (0-4 items, most important first),"stress_rhythm_it":"one short Italian remark on word stress / rhythm / weak forms, or empty","good_it":"one thing done well, Italian"}`;
-  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":cfg.key},
-    body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt},{inline_data:{mime_type:"audio/wav",data:await b64(wav)}}]}],generationConfig:{temperature:0.2,responseMimeType:"application/json",thinkingConfig:{thinkingBudget:0}}})});
-  const j=await r.json().catch(()=>({}));
+  const data=await b64(wav);
+  if(!cfg.model){const ms=await listModels(cfg.key);if(!ms.length)throw new Error("Nessun modello Gemini Flash disponibile per questa chiave.");cfg.model=ms[0];LS.set("gcfg",cfg)}
+  const call=async(model,thinking)=>{const old=/^gemini-[12]\./.test(model);
+    const gc={responseMimeType:"application/json"};if(old){gc.temperature=0.2;gc.thinkingConfig={thinkingBudget:0}}else if(thinking)gc.thinkingConfig={thinkingLevel:"low"};
+    const r=await fetch(`${API}/${encodeURIComponent(model)}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":cfg.key},
+      body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt},{inline_data:{mime_type:"audio/wav",data}}]}],generationConfig:gc})});
+    return {r,j:await r.json().catch(()=>({}))}};
+  let {r,j}=await call(cfg.model,true);
+  if(r.status===400&&/thinking/i.test(JSON.stringify(j)))({r,j}=await call(cfg.model,false));
+  if(r.status===404||r.status===429||r.status===403){ // modello ritirato o quota finita: prova gli altri Flash disponibili
+    const ms=(await listModels(cfg.key).catch(()=>[])).filter(m=>m!==cfg.model);
+    for(const m of ms){({r,j}=await call(m,true));if(r.status===400)({r,j}=await call(m,false));if(r.ok){cfg.model=m;LS.set("gcfg",cfg);break}if(![403,404,429].includes(r.status))break}
+  }
   if(!r.ok)throw new Error((j.error&&j.error.message)||("Errore HTTP "+r.status));
   const t=(((j.candidates||[])[0]||{}).content||{}).parts?.map(p=>p.text||"").join("")||"";
   const a=t.indexOf("{"),b=t.lastIndexOf("}");if(a<0)throw new Error("Risposta non valida");return JSON.parse(t.slice(a,b+1));
@@ -130,7 +149,7 @@ function setup(msg){
     h("p",{class:"mut",text:"Crea una chiave su Google AI Studio (aistudio.google.com › Get API key). La chiave resta solo in questo browser e viene inviata solo a Google."}),
     h("label",{text:"Chiave API Gemini"}),key,
     h("div",{class:"row"},h("button",{class:"pri",onclick:async()=>{cfg.key=key.value.trim();if(!cfg.key)return;out.textContent="Verifico…";
-      try{const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${cfg.model}`,{headers:{"x-goog-api-key":cfg.key}});if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error((j.error&&j.error.message)||r.status)}LS.set("gcfg",cfg);home()}
+      try{const ms=await listModels(cfg.key);if(!ms.length)throw new Error("nessun modello Gemini Flash disponibile");cfg.model=ms[0];LS.set("gcfg",cfg);home()}
       catch(e){out.textContent="Non funziona: "+(e.message||e)}}},"Salva e prova"),cfg.key?h("button",{onclick:home},"Annulla"):null),out));
 }
 
